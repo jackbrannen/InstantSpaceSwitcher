@@ -57,6 +57,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     menu.addItem(NSMenuItem.separator())
 
+    menu.addItem(AppUpdates.menuItem())
+
     let preferencesItem = NSMenuItem(
       title: "Settings…", action: #selector(openPreferences(_:)), keyEquivalent: ",")
     preferencesItem.keyEquivalentModifierMask = [.command]

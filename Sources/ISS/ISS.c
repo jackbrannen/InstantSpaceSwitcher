@@ -532,9 +532,13 @@ static bool iss_post_modern_dock_swipe(CGSGesturePhase phase, ISSDirection direc
     CGEventSetIntegerValueField(ev, kCGEventGestureHIDType, kIOHIDEventTypeDockSwipe);
     CGEventSetIntegerValueField(ev, kCGEventGesturePhase, phase);
     CGEventSetIntegerValueField(ev, kCGEventGestureSwipeMotion, kCGGestureMotionHorizontal);
-    // Near-zero progress (the smallest non-zero 16.16 value) leaves nothing to animate.
-    // Full progress switches too, but the previous space flashes before it lands.
-    CGEventSetDoubleValueField(ev, kCGEventGestureSwipeProgress, sign * 0.000016);
+    // Began stays near zero (the smallest non-zero 16.16 value) so nothing animates.
+    // Changed and Ended need real travel or WindowServer never paints the destination
+    // and the display stays black: 0.01 went black on every switch on 27.2, 0.05 and up
+    // did not. 0.1 keeps a margin and adds at most one frame; full progress flashes the
+    // previous space.
+    const double progress = (phase == kCGSGesturePhaseBegan) ? 0.000016 : 0.1;
+    CGEventSetDoubleValueField(ev, kCGEventGestureSwipeProgress, sign * progress);
     // Fields a real trackpad swipe carries (from FasterSwiper's traces).
     CGEventSetIntegerValueField(ev, kCGEventGesturePhaseAlias, phase);
     CGEventSetDoubleValueField(ev, kCGEventGestureZoomDeltaY, 3.0);

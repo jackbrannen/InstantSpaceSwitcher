@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     setupMainMenu()
     menuBarController.delegate = self
     menuBarController.setup()
+    AppUpdates.start { false }  // Settings save as they change, so there's nothing to lose.
 
     if UserDefaults.standard.bool(forKey: "hideMenuBarIcon") {
       menuBarController.setIconVisible(false)

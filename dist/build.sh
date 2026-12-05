@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+cd "$(dirname "$0")/.."
 
 CLEAN=false
 BUILD_CONFIG="release"
@@ -21,7 +22,9 @@ for arg in "$@"; do
 done
 
 PRODUCT_NAME="InstantSpaceSwitcher"
-BUILD_DIR="build"
+# App Updater builds outside the synced folder, so two Macs can't collide.
+BUILD_DIR="${UPDATE_STAGE:+$HOME/Library/Caches/AppUpdater/build/instantspaceswitcher}"
+BUILD_DIR="${BUILD_DIR:-build}"
 
 if [[ "$CLEAN" == true ]]; then
   echo "Cleaning build directory..."
@@ -98,8 +101,16 @@ echo "Injecting git SHA: ${GIT_SHA}"
 /usr/libexec/PlistBuddy -c "Set :GitCommitHash ${GIT_SHA}" "${APP_BUNDLE}/Contents/Info.plist"
 
 echo ""
-echo "Signing (ad-hoc)..."
-codesign --force --deep --sign - "${APP_BUNDLE}"
+echo "Signing..."
+SIGN_ID="$(cat "$HOME/Library/Application Support/AppUpdater/sign-id" 2>/dev/null || printf %s -)"
+xattr -cr "${APP_BUNDLE}"
+codesign --force --deep --sign "${SIGN_ID}" "${APP_BUNDLE}"
+
+# App Updater installs from here itself, once the app is safe to replace.
+if [[ -n "${UPDATE_STAGE:-}" ]]; then
+  ditto "${APP_BUNDLE}" "${UPDATE_STAGE}/${PRODUCT_NAME}.app"
+  exit 0
+fi
 
 echo ""
 echo "App bundled at $(pwd)/${APP_BUNDLE} (${BUILD_CONFIG})"
