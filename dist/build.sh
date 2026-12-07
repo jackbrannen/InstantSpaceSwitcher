@@ -4,17 +4,20 @@ cd "$(dirname "$0")/.."
 
 CLEAN=false
 BUILD_CONFIG="release"
+INSTALL=true
 
 for arg in "$@"; do
   case "$arg" in
     --clean) CLEAN=true ;;
     --debug) BUILD_CONFIG="debug" ;;
+    --no-install) INSTALL=false ;;
     --help)
       echo "Usage: $0 [--clean] [--debug] [--help]"
       echo ""
       echo "Options:"
       echo "  --clean    Delete build directory before building"
       echo "  --debug    Build in debug mode (default: release)"
+      echo "  --no-install  Only build; don't install to /Applications or publish"
       echo "  --help     Show this help message"
       exit 0
       ;;
@@ -22,9 +25,16 @@ for arg in "$@"; do
 done
 
 PRODUCT_NAME="InstantSpaceSwitcher"
-# App Updater builds outside the synced folder, so two Macs can't collide.
-BUILD_DIR="${UPDATE_STAGE:+$HOME/Library/Caches/AppUpdater/build/instantspaceswitcher}"
-BUILD_DIR="${BUILD_DIR:-build}"
+BUILD_DIR="build"
+
+# Jack's Macs update their apps with Sparkle (see Dropbox-Personal/Sparkle/README.md). Without that folder,
+# this builds a plain ad-hoc-signed app with updates turned off.
+SPARKLE_SH="$HOME/Library/CloudStorage/Dropbox-Personal/Sparkle/sparkle.sh"
+SPARKLE_FLAGS=""
+if [[ -f "$SPARKLE_SH" ]]; then
+  source "$SPARKLE_SH"
+  SPARKLE_FLAGS="$(sparkle_swift_flags)"   # fetched once here, so the two parallel builds don't race
+fi
 
 if [[ "$CLEAN" == true ]]; then
   echo "Cleaning build directory..."
@@ -39,9 +49,9 @@ echo "Building arm64 and x86_64 in parallel..."
 ARM64_LOG=$(mktemp)
 X86_LOG=$(mktemp)
 
-swift build -c "${BUILD_CONFIG}" --arch arm64  --build-path "${BUILD_DIR}/arm64"  --disable-sandbox > "${ARM64_LOG}" 2>&1 &
+swift build -c "${BUILD_CONFIG}" --arch arm64  --build-path "${BUILD_DIR}/arm64"  --disable-sandbox ${SPARKLE_FLAGS} > "${ARM64_LOG}" 2>&1 &
 PID_ARM64=$!
-swift build -c "${BUILD_CONFIG}" --arch x86_64 --build-path "${BUILD_DIR}/x86_64" --disable-sandbox > "${X86_LOG}"  2>&1 &
+swift build -c "${BUILD_CONFIG}" --arch x86_64 --build-path "${BUILD_DIR}/x86_64" --disable-sandbox ${SPARKLE_FLAGS} > "${X86_LOG}"  2>&1 &
 PID_X86=$!
 
 printf "  arm64: starting...\n x86_64: starting...\n"
@@ -102,15 +112,23 @@ echo "Injecting git SHA: ${GIT_SHA}"
 
 echo ""
 echo "Signing..."
-SIGN_ID="$(cat "$HOME/Library/Application Support/AppUpdater/sign-id" 2>/dev/null || printf %s -)"
-xattr -cr "${APP_BUNDLE}"
-codesign --force --deep --sign "${SIGN_ID}" "${APP_BUNDLE}"
-
-# App Updater installs from here itself, once the app is safe to replace.
-if [[ -n "${UPDATE_STAGE:-}" ]]; then
-  ditto "${APP_BUNDLE}" "${UPDATE_STAGE}/${PRODUCT_NAME}.app"
-  exit 0
+if [[ -n "${SPARKLE_FLAGS}" ]]; then
+  sparkle_finish "${APP_BUNDLE}"
+else
+  xattr -cr "${APP_BUNDLE}"
+  codesign --force --deep --sign - "${APP_BUNDLE}"
 fi
 
 echo ""
 echo "App bundled at $(pwd)/${APP_BUNDLE} (${BUILD_CONFIG})"
+
+if [[ "${INSTALL}" == true && -n "${SPARKLE_FLAGS}" ]]; then
+  DEST="/Applications/${PRODUCT_NAME}.app"
+  echo "Installing to ${DEST}..."
+  pkill -x "${PRODUCT_NAME}" 2>/dev/null || true
+  sleep 0.3
+  rm -rf "${DEST}"
+  ditto "${APP_BUNDLE}" "${DEST}"
+  open "${DEST}"
+  sparkle_publish "${APP_BUNDLE}"
+fi
